@@ -1,5 +1,7 @@
 const mongoose =require("mongoose")
 const bcrypt =require("bcrypt")
+const ROLES=["customer","admin","auditor"]
+
 const userSchema=new mongoose.Schema({
     email:{
         type:String,
@@ -19,6 +21,11 @@ const userSchema=new mongoose.Schema({
         required:[true,"password is required"],
         minlength:[6,"password should be more than 6 character "],
         select:false
+    },
+    role:{
+        type:String,
+        enum:ROLES,
+        default:"customer",
     },
     systemUser: {
         type: Boolean,
@@ -45,5 +52,6 @@ userSchema.methods.comparepassword=async function (password) {
 }
 
 const userModel =mongoose.model("user",userSchema)
+userModel.ROLES=ROLES
 
 module.exports =userModel

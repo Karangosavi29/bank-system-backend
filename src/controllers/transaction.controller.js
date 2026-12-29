@@ -2,6 +2,7 @@ const transactionModel=require("../models/transaction.Model.js")
 const userModel=require("../models/user.Model.js")
 const emailService =require("../services/email.services.js")
 const accountModel =require("../models/account.Model.js")
+const beneficiaryModel =require("../models/beneficiary.model.js")
 const mongoose = require("mongoose");
 const { appendEntries } = require("../services/ledger.service.js")
 const { fraudReasons } = require("../services/fraud.service.js")
@@ -153,7 +154,21 @@ async function notify(send, transaction, user) {
 }
 
 async function createTransaction(req,res){
-    const {fromAccount ,toAccount,amount ,idempotencyKey} = req.body ?? {};
+    const {fromAccount ,beneficiaryId,amount ,idempotencyKey} = req.body ?? {};
+    let {toAccount} = req.body ?? {};
+
+    // a saved beneficiary can stand in for the account id
+    if (beneficiaryId !== undefined) {
+        if (toAccount !== undefined) {
+            throw new HttpError(400, "Send toAccount or beneficiaryId, not both")
+        }
+        const saved = isId(beneficiaryId)
+            && await beneficiaryModel.findOne({ _id: beneficiaryId, user: req.user._id })
+        if (!saved) {
+            throw new HttpError(404, "Beneficiary not found")
+        }
+        toAccount = String(saved.account)
+    }
 
     validateTransfer({ toAccount, amount, idempotencyKey })
     if (!isId(fromAccount)) {
@@ -202,6 +217,17 @@ async function createInitialFundTransaction(req, res) {
     return sendResult(res, result, "Initial funds transaction completed successfully")
 }
 
+// an admin must not decide on money moving into or out of their own account
+async function blockOwnTransaction(user, transaction, session) {
+    if (user.systemUser) return
+    const own = await accountModel
+        .exists({ _id: { $in: [transaction.fromAccount, transaction.toAccount] }, user: user._id })
+        .session(session ?? null)
+    if (own) {
+        throw new HttpError(403, "You cannot review a transaction on your own account")
+    }
+}
+
 async function findTransaction(id, session) {
     const transaction = isId(id) && await transactionModel.findById(id).session(session)
     if (!transaction) {
@@ -219,6 +245,7 @@ async function reverseTransaction(req, res) {
 
     const result = await inTransaction(async session => {
         const original = await findTransaction(req.params.id, session)
+        await blockOwnTransaction(req.user, original, session)
         if (original.reversalOf) {
             throw new HttpError(409, "A reversal cannot be reversed")
         }
@@ -274,6 +301,7 @@ async function getHeldTransactions(req, res) {
 async function approveTransaction(req, res) {
     const result = await inTransaction(async session => {
         const transaction = await findTransaction(req.params.id, session)
+        await blockOwnTransaction(req.user, transaction, session)
         if (transaction.status === "COMPLETED" && transaction.reviewedBy) {
             return { transaction, replayed: true }
         }
@@ -306,6 +334,7 @@ async function approveTransaction(req, res) {
 // POST /api/transactions/:id/reject  (system user)
 async function rejectTransaction(req, res) {
     const current = await findTransaction(req.params.id)
+    await blockOwnTransaction(req.user, current)
 
     // the status filter means a concurrent approve and reject cannot both win
     const rejected = await transactionModel.findOneAndUpdate(

@@ -47,7 +47,17 @@ async function authSystemUserMiddleware(req, res, next) {
     next()
 }
 
+// the system user counts as an admin
+const requireRole = (...roles) => async (req, res, next) => {
+    await authenticate(req, "+systemUser")
+    if (!roles.includes(req.user.systemUser ? "admin" : req.user.role)) {
+        throw new HttpError(403, "Forbidden access, your role does not allow this")
+    }
+    next()
+}
+
 module.exports = {
+    requireRole,
     authMiddleware,
     authSystemUserMiddleware
 }

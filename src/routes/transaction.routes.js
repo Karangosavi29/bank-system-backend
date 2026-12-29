@@ -1,5 +1,5 @@
 const {Router} =require("express")
-const { authMiddleware ,authSystemUserMiddleware} = require("../middleware/auth.middleware.js")
+const { authMiddleware ,authSystemUserMiddleware, requireRole} = require("../middleware/auth.middleware.js")
 const {
     createTransaction,
     createInitialFundTransaction,
@@ -23,10 +23,10 @@ transactionRoutes.post("/",authMiddleware,createTransaction)
  */
 transactionRoutes.post("/system/initial-funds",authSystemUserMiddleware,createInitialFundTransaction )
 
-// review and corrections, system user only
-transactionRoutes.get("/held",authSystemUserMiddleware,getHeldTransactions)
-transactionRoutes.post("/:id/approve",authSystemUserMiddleware,approveTransaction)
-transactionRoutes.post("/:id/reject",authSystemUserMiddleware,rejectTransaction)
-transactionRoutes.post("/:id/reverse",authSystemUserMiddleware,reverseTransaction)
+// review and corrections: auditors can look, only admins can act
+transactionRoutes.get("/held",requireRole("admin","auditor"),getHeldTransactions)
+transactionRoutes.post("/:id/approve",requireRole("admin"),approveTransaction)
+transactionRoutes.post("/:id/reject",requireRole("admin"),rejectTransaction)
+transactionRoutes.post("/:id/reverse",requireRole("admin"),reverseTransaction)
 
 module.exports=transactionRoutes;

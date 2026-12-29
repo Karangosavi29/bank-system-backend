@@ -20,6 +20,8 @@ const transactionRoutes=require("./routes/transaction.routes.js")
 //use Routes
 app.use("/api/auth",authRouter)
 app.use("/api/accounts",accountRouter)
+app.use("/api/beneficiaries",require("./routes/beneficiary.routes.js"))
+app.use("/api/users",require("./routes/user.routes.js"))
 app.use("/api/transactions",transactionRoutes)
 app.use("/api/ledger",require("./routes/ledger.routes.js"))
 
