@@ -1,62 +1,53 @@
-const userModel = require("../models/user.Model")
-const jwt=require("jsonwebtoken")
+const crypto = require("crypto")
+const jwt = require("jsonwebtoken")
+const userModel = require("../models/user.Model.js")
+const revokedTokenModel = require("../models/revokedToken.model.js")
+const { HttpError } = require("../utils/http.js")
 
+const hashToken = token => crypto.createHash("sha256").update(token).digest("hex")
 
-async function authMiddleware(req,res,next) {
-
-    const token=req.cookies.token || req.headers.authorization?.split(" ")[1]
-
-    if(!token){
-        return res
-        .status(401)
-        .json({message:"Unauthorized"})
+// database errors are left to the error handler, so an outage is a 500 and not a 401
+async function authenticate(req, fields) {
+    const token = req.cookies.token || req.headers.authorization?.split(" ")[1]
+    if (!token) {
+        throw new HttpError(401, "Unauthorized, token is missing")
     }
 
-
+    let decoded
     try {
-        const decoded=jwt.verify(token,process.env.JWT_SECRET)
-
-        const user = await userModel.findById(decoded.userId).select("-password") 
-        
-        req.user=user
-        next();
-    } catch (error) {
-        return res
-        .status(401)
-        .json({message:"unauthorized access ,token is invalid"})
+        decoded = jwt.verify(token, process.env.JWT_SECRET)
+    } catch {
+        throw new HttpError(401, "Unauthorized, token is invalid")
     }
+
+    const tokenHash = hashToken(token)
+    if (await revokedTokenModel.exists({ tokenHash })) {
+        throw new HttpError(401, "Unauthorized, token was logged out")
+    }
+
+    const user = await userModel.findById(decoded.userId).select(fields)
+    if (!user) {
+        throw new HttpError(401, "Unauthorized, user no longer exists")
+    }
+
+    req.user = user
+    req.auth = { tokenHash, expiresAt: new Date(decoded.exp * 1000) }
 }
 
-async function authSystemUserMiddleware(req,res,next) {
-    const token=req.cookies.token || req.headers.authorization?.split(" ")[1]
-
-    if(!token){
-        return res
-        .status(401)
-        .json({message:"unauthorized access, Token is missing "})
-    }
-
-    try {
-        const decoded =jwt.verify(token,process.env.JWT_SECRET)
-
-        const user =await userModel.findById(decoded.userId).select("+systemUser")
-
-        if(!user.systemUser){
-            return res.status(403).json({
-                message:"Forbidden access, not a system User"
-            })
-        }
-
-        req.user=user
-        next();
-    } catch (error) {
-        return res
-        .status(401)
-        .json({message:"unauthorized access, Token is invalid "})
-    }
+async function authMiddleware(req, res, next) {
+    await authenticate(req, "-password")
+    next()
 }
 
-module.exports={
+async function authSystemUserMiddleware(req, res, next) {
+    await authenticate(req, "+systemUser")
+    if (!req.user.systemUser) {
+        throw new HttpError(403, "Forbidden access, not a system User")
+    }
+    next()
+}
+
+module.exports = {
     authMiddleware,
     authSystemUserMiddleware
 }
